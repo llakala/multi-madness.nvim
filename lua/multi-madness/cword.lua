@@ -86,10 +86,13 @@ M.normal_line = function()
 end
 
 M.visual_operator = function(motion)
-  local ns = vim.api.nvim_create_namespace("nvim.multicursor")
   motion = motion or ""
+  local mode = vim.fn.mode()
+  local ns = vim.api.nvim_create_namespace("nvim.multicursor")
+
   local primary_vimpos = vim.fn.getpos(".")
   local other_vimpos = vim.fn.getpos("v")
+  local sel_start_vimpos = vim.fn.getregionpos(other_vimpos, primary_vimpos, { type = mode, bounds = true })[1][1]
 
   -- fail if the cursor is off-line
   if primary_vimpos[4] ~= 0 or other_vimpos[4] ~= 0 then
@@ -114,19 +117,13 @@ M.visual_operator = function(motion)
 
   local primary = { primary_vimpos[2], primary_vimpos[3] - 1 }
   local primary_offset = vim.pos.cursor(0, primary):to_offset()
-  local other = { other_vimpos[2], other_vimpos[3] - 1 }
-  local other_offset = vim.pos.cursor(0, other):to_offset()
-  local sel_start, sel_start_offset
-  if primary_offset < other_offset then
-    sel_start, sel_start_offset = primary, primary_offset
-  else
-    sel_start, sel_start_offset = other, other_offset
-  end
+  local sel_start = { sel_start_vimpos[2], sel_start_vimpos[3] - 1 }
+  local sel_start_offset = vim.pos.cursor(0, sel_start):to_offset()
 
   -- get current visual selection
   local text = [[\C\V]]
   local text_len = 0
-  local lines = vim.fn.getregion(other_vimpos, primary_vimpos, { type = vim.fn.mode() })
+  local lines = vim.fn.getregion(other_vimpos, primary_vimpos, { type = mode })
   for i, line in ipairs(lines) do
     if i ~= 1 then
       text = text .. [[\n]]
@@ -139,21 +136,16 @@ M.visual_operator = function(motion)
   vim.o.operatorfunc = function(optype)
     local range_start = vim.api.nvim_buf_get_mark(0, "[")
     local range_end = vim.api.nvim_buf_get_mark(0, "]")
-
     if optype == "line" then
-      sel_start[2] = 0
       range_start[2] = 0
       range_end[2] = #vim.fn.getline(range_end[1]) - 1
       -- TODO: visual block mode
     end
-
     local range_start_offset = vim.pos.cursor(0, range_start):to_offset()
     local range_end_offset = vim.pos.cursor(0, range_end):to_offset()
-    local forward = range_start_offset > primary_offset
 
-    -- when going forwards, we can simply start at our selection and use it as
-    -- the first match, when going backwards, we need to include matches before
-    -- the selection
+    -- when going backwards, we need to include matches before the selection.
+    local forward = range_start_offset > primary_offset
     vim.api.nvim_win_set_cursor(0, forward and sel_start or range_start)
     -- TODO: make sure changes to this account for `qcig`
     local dynamic_start_offset = forward and sel_start_offset or range_start_offset
