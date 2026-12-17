@@ -115,11 +115,6 @@ M.visual_operator = function(motion)
     other_vimpos[3] = other_vimpos[3] - 1
   end
 
-  local primary = { primary_vimpos[2], primary_vimpos[3] - 1 }
-  local primary_offset = vim.pos.cursor(0, primary):to_offset()
-  local sel_start = { sel_start_vimpos[2], sel_start_vimpos[3] - 1 }
-  local sel_start_offset = vim.pos.cursor(0, sel_start):to_offset()
-
   -- get current visual selection
   local text = [[\C\V]]
   local text_len = 0
@@ -134,13 +129,18 @@ M.visual_operator = function(motion)
   end
 
   vim.o.operatorfunc = function(optype)
+    local primary = { primary_vimpos[2], primary_vimpos[3] - 1 }
+    local sel_start = { sel_start_vimpos[2], sel_start_vimpos[3] - 1 }
     local range_start = vim.api.nvim_buf_get_mark(0, "[")
     local range_end = vim.api.nvim_buf_get_mark(0, "]")
+
     if optype == "line" then
       range_start[2] = 0
       range_end[2] = #vim.fn.getline(range_end[1]) - 1
       -- TODO: visual block mode
     end
+    local primary_offset = vim.pos.cursor(0, primary):to_offset()
+    local sel_start_offset = vim.pos.cursor(0, sel_start):to_offset()
     local range_start_offset = vim.pos.cursor(0, range_start):to_offset()
     local range_end_offset = vim.pos.cursor(0, range_end):to_offset()
 
@@ -150,37 +150,32 @@ M.visual_operator = function(motion)
     -- TODO: make sure changes to this account for `qcig`
     local dynamic_start_offset = forward and sel_start_offset or range_start_offset
 
-    local offsets = {}
     -- primary cursor's offset from the start of its match
     local dist = primary_offset - sel_start_offset
-    -- TODO: why does the e flag not fix intersecting matches?
-    -- TODO: why does the e flag break visual line mode?
-    local match = vim.fn.searchpos(text, "Wc", range_end[1])
+    -- local prev_offset = nil
 
+    -- TODO: why does the e flag not fix intersecting matches, and break visual
+    -- line mode?
+    local match = vim.fn.searchpos(text, "Wc", range_end[1])
     repeat
-      match[2] = match[2] - 1
-      local offset = vim.pos.mark(0, match[1], match[2]):to_offset()
+      match[2] = match[2] - 1 -- { 1,0 } indexed
+      local offset = vim.pos.cursor(0, match):to_offset()
 
       if
         offset ~= sel_start_offset
         and offset >= dynamic_start_offset
         and offset <= range_end_offset
         -- TODO: how to make this work backwards?
-        -- and (offset >= (offsets[#offsets] or sel_start_offset) + text_len)
+        -- and (offset >= (prev_offset or sel_start_offset) + text_len)
       then
-        -- assert(offset >= start_offset)
-        offsets[#offsets + 1] = offset
+        -- prev_ofset = offset
+        local row, col = vim.pos.offset(0, offset + dist):to_extmark()
+        vim.api.nvim_buf_set_extmark(0, ns, row, col)
       end
       match = vim.fn.searchpos(text, "W", range_end[1])
     until match[1] == 0 and match[2] == 0
 
     vim.api.nvim_win_set_cursor(0, primary)
-    assert(dist ~= nil) -- for debugging, this should be impossible
-
-    for _, offset in ipairs(offsets) do
-      local row, col = vim.pos.offset(0, offset + dist):to_extmark()
-      vim.api.nvim_buf_set_extmark(0, ns, row, col)
-    end
   end
 
   local keys = vim.keycode("<Esc>1q=g@" .. motion)
