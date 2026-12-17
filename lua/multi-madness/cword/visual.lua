@@ -1,9 +1,9 @@
+local ns = vim.api.nvim_create_namespace("nvim.multicursor")
 local M = {}
 
 M.operator = function(motion)
   motion = motion or ""
   local mode = vim.fn.mode()
-  local ns = vim.api.nvim_create_namespace("nvim.multicursor")
 
   local primary_vimpos = vim.fn.getpos(".")
   local other_vimpos = vim.fn.getpos("v")
