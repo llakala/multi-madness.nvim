@@ -7,7 +7,10 @@ M.operator = function(motion)
 
   local primary_vimpos = vim.fn.getpos(".")
   local other_vimpos = vim.fn.getpos("v")
-  local sel_start_vimpos = vim.fn.getregionpos(other_vimpos, primary_vimpos, { type = mode, bounds = true })[1][1]
+  local sel_start_vimpos, sel_end_vimpos = unpack(vim.fn.getregionpos(other_vimpos, primary_vimpos, {
+    type = mode,
+    bounds = true,
+  })[1])
 
   -- fail if the cursor is off-line
   if primary_vimpos[4] ~= 0 or other_vimpos[4] ~= 0 then
@@ -44,57 +47,57 @@ M.operator = function(motion)
   end
 
   vim.o.operatorfunc = function(optype)
-    local primary = { primary_vimpos[2], primary_vimpos[3] - 1 }
-    local sel_start = { sel_start_vimpos[2], sel_start_vimpos[3] - 1 }
-    local range_start = vim.api.nvim_buf_get_mark(0, "[")
-    local range_end = vim.api.nvim_buf_get_mark(0, "]")
+    local sel_start = vim.pos.mark(0, sel_start_vimpos[2], sel_start_vimpos[3] - 1)
+    local sel_end = vim.pos.mark(0, sel_end_vimpos[2], sel_end_vimpos[3] - 1)
+    local sel_range = vim.range(sel_start, sel_end)
 
+    local primary = vim.pos.mark(0, primary_vimpos[2], primary_vimpos[3] - 1)
+    local primary_dist = mode == "V" and (primary:to_offset() - sel_start:to_offset()) or 0
+
+    local op_start = vim.pos.cursor(0, vim.api.nvim_buf_get_mark(0, "["))
+    local op_end = vim.pos.cursor(0, vim.api.nvim_buf_get_mark(0, "]"))
     if optype == "line" then
-      range_start[2] = 0
-      range_end[2] = #vim.fn.getline(range_end[1]) - 1
-      -- TODO: visual block mode
+      op_start.col = 0
+      op_end.col = #vim.fn.getline(op_end.row + 1)
+      -- TODO: visual block mode?
     end
-    local primary_offset = vim.pos.cursor(0, primary):to_offset()
-    local sel_start_offset = vim.pos.cursor(0, sel_start):to_offset()
-    local range_start_offset = vim.pos.cursor(0, range_start):to_offset()
-    local range_end_offset = vim.pos.cursor(0, range_end):to_offset()
+    local op_range = vim.range(op_start, op_end)
 
-    -- when going backwards, we need to include matches before the selection.
-    local forward = range_start_offset > primary_offset
-    vim.api.nvim_win_set_cursor(0, forward and sel_start or range_start)
-    -- TODO: make sure changes to this account for `qcig`
-    local dynamic_start_offset = forward and sel_start_offset or range_start_offset
+    -- Search for the escaped text until we hit end-of-buffer or end-of-range
+    vim.api.nvim_win_set_cursor(0, op_start:to_cursor())
+    local prev_range = nil
+    local match_vimpos = vim.fn.searchpos(text, "Wc", op_end.row + 1)
+    while not (match_vimpos[1] == 0 and match_vimpos[2] == 0) do
+      local match_start = vim.pos.mark(0, match_vimpos[1], match_vimpos[2] - 1)
+      local match_end = vim.pos.offset(0, match_start:to_offset() + text_len)
+      local match_range = vim.range(match_start, match_end)
 
-    -- primary cursor's offset from the start of its match
-    local dist = primary_offset - sel_start_offset
-    -- local prev_offset = nil
-
-    -- TODO: why does the e flag not fix intersecting matches, and break visual
-    -- line mode?
-    local match = vim.fn.searchpos(text, "Wc", range_end[1])
-    repeat
-      match[2] = match[2] - 1 -- { 1,0 } indexed
-      local offset = vim.pos.cursor(0, match):to_offset()
-
+      -- Prevent match intersection for edge cases like:
+      -- (aa
+      -- aa)
+      -- aa
       if
-        offset ~= sel_start_offset
-        and offset >= dynamic_start_offset
-        and offset <= range_end_offset
-        -- TODO: how to make this work backwards?
-        -- and (offset >= (prev_offset or sel_start_offset) + text_len)
+        op_range:has(match_range)
+        and not sel_range:intersect(match_range)
+        and (not prev_range or not prev_range:intersect(match_range))
       then
-        -- prev_ofset = offset
-        local row, col = vim.pos.offset(0, offset + dist):to_extmark()
-        vim.api.nvim_buf_set_extmark(0, ns, row, col)
+        prev_range = match_range
+        if primary_dist > 0 then
+          -- Move each cursor by the primary's offset from the start of the
+          -- cursor
+          local match_offset = vim.pos.offset(0, match_start:to_offset() + primary_dist)
+          vim.api.nvim_buf_set_extmark(0, ns, match_offset:to_extmark())
+        else
+          vim.api.nvim_buf_set_extmark(0, ns, match_start:to_extmark())
+        end
       end
-      match = vim.fn.searchpos(text, "W", range_end[1])
-    until match[1] == 0 and match[2] == 0
 
-    vim.api.nvim_win_set_cursor(0, primary)
+      match_vimpos = vim.fn.searchpos(text, "W", op_end.row + 1)
+    end
+
+    vim.api.nvim_win_set_cursor(0, mode == "V" and primary:to_cursor() or sel_start:to_cursor())
   end
-
-  local keys = vim.keycode("<Esc>1q=g@" .. motion)
-  vim.api.nvim_feedkeys(keys, "ni", false)
+  vim.api.nvim_feedkeys(vim.keycode("<Esc>1q=g@" .. motion), "ni", false)
 end
 
 return M
