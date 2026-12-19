@@ -3,14 +3,14 @@ local M = {}
 
 M.operator = function(motion)
   motion = motion or ""
-  local primary = vim.api.nvim_win_get_cursor(0)
   local primary_vimpos = vim.fn.getpos(".")
+  local primary = vim.pos.mark(0, primary_vimpos[2], primary_vimpos[3] - 1)
 
   -- fail if the cursor is off-line
   if primary_vimpos[4] ~= 0 or primary_vimpos[3] > #vim.fn.getline(".") then
     if motion == "" then
       vim.o.operatorfunc = function()
-        vim.fn.setpos(".", primary_vimpos)
+        vim.api.nvim_win_set_cursor(0, primary:to_cursor())
       end
       local keys = vim.keycode("g@" .. motion)
       vim.api.nvim_feedkeys(keys, "ni", false)
@@ -31,52 +31,44 @@ M.operator = function(motion)
   end
 
   vim.o.operatorfunc = function(optype)
-    local range_start = vim.api.nvim_buf_get_mark(0, "[")
-    local range_end = vim.api.nvim_buf_get_mark(0, "]")
+    local op_start = vim.pos.cursor(0, vim.api.nvim_buf_get_mark(0, "["))
+    local op_end = vim.pos.cursor(0, vim.api.nvim_buf_get_mark(0, "]"))
     if optype == "line" then
-      range_start[2] = 0
-      range_end[2] = #vim.fn.getline(range_end[1]) - 1
+      op_start.col = 0
+      op_end.col = #vim.fn.getline(op_end.row + 1)
       -- TODO: visual block mode?
     end
-
-    -- We don't know exactly where the primary match started, so we have to
-    -- underestimate
-    vim.api.nvim_win_set_cursor(0, { range_start[1], 0 })
+    local op_range = vim.range(op_start, op_end)
 
     local matches = {}
     local offset
-    local match = vim.fn.searchpos(cword, "Wc", range_end[1])
-    while not (match[1] == 0 and match[2] == 0) do
-      match[2] = match[2] - 1
-      if
-        -- detect if the match represents the primary cursor. since two cword
-        -- ranges should always be disjoint, this approach should always give
-        -- exactly one match
-        match[1] == primary[1]
-        and match[2] <= primary[2]
-        and match[2] + cword_len >= primary[2]
-      then
+    local match_vimpos = vim.fn.searchpos(cword, "Wc", op_end[1])
+    while not (match_vimpos[1] == 0 and match_vimpos[2] == 0) do
+      local match_start = vim.pos.mark(0, match_vimpos[1], match_vimpos[2] - 1)
+      local match_end = vim.pos.extmark(0, match_start.row, match_start.col + cword_len)
+      local match_range = vim.range(match_start, match_end)
+
+      if match_range:has(primary) then
+        -- TODO: remove
+        -- since two cword ranges should always be disjoint, this should be
+        -- impossible
         if offset then
           assert(false)
         end
         -- store how many chars ahead the primary cursor is from the match start
         -- this lets each multicursor preserve that same offset
-        offset = primary[2] - match[2]
-      elseif
-        -- start of the match is inside the range
-        (match[1] > range_start[1] or match[2] >= range_start[2])
-        and (match[1] < range_end[1] or match[2] <= range_end[2])
-      then
-        matches[#matches + 1] = match
+        offset = primary.col - match_start.col
+      elseif op_range:has(match_range) then
+        matches[#matches + 1] = match_vimpos
       end
-      match = vim.fn.searchpos(cword, "W", range_end[1])
+      match_vimpos = vim.fn.searchpos(cword, "W", op_end[1])
     end
 
     -- TODO: remove this assertion once sure that the primary will always be
     -- found
     assert(offset)
 
-    vim.api.nvim_win_set_cursor(0, primary)
+    vim.api.nvim_win_set_cursor(0, primary:to_cursor())
     for _, m in ipairs(matches) do
       vim.api.nvim_buf_set_extmark(0, ns, m[1] - 1, m[2] + offset)
     end
