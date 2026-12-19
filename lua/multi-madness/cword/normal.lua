@@ -44,22 +44,24 @@ M.operator = function(motion)
     vim.api.nvim_win_set_cursor(0, { range_start[1], 0 })
 
     local matches = {}
-    local dist
+    local offset
     local match = vim.fn.searchpos(cword, "Wc", range_end[1])
     while not (match[1] == 0 and match[2] == 0) do
       match[2] = match[2] - 1
       if
-        -- primary selection is within the match's range
+        -- detect if the match represents the primary cursor. since two cword
+        -- ranges should always be disjoint, this approach should always give
+        -- exactly one match
         match[1] == primary[1]
         and match[2] <= primary[2]
         and match[2] + cword_len >= primary[2]
       then
-        if dist then
-          assert(false) -- TODO: remove
+        if offset then
+          assert(false)
         end
-        -- store the column offset from the primary cursor to the start of its
-        -- match
-        dist = primary[2] - match[2]
+        -- store how many chars ahead the primary cursor is from the match start
+        -- this lets each multicursor preserve that same offset
+        offset = primary[2] - match[2]
       elseif
         -- start of the match is inside the range
         (match[1] > range_start[1] or match[2] >= range_start[2])
@@ -70,9 +72,13 @@ M.operator = function(motion)
       match = vim.fn.searchpos(cword, "W", range_end[1])
     end
 
+    -- TODO: remove this assertion once sure that the primary will always be
+    -- found
+    assert(offset)
+
     vim.api.nvim_win_set_cursor(0, primary)
     for _, m in ipairs(matches) do
-      vim.api.nvim_buf_set_extmark(0, ns, m[1] - 1, m[2] + dist)
+      vim.api.nvim_buf_set_extmark(0, ns, m[1] - 1, m[2] + offset)
     end
   end
 
