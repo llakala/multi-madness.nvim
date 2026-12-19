@@ -46,7 +46,7 @@ M.operator = function(motion)
     local matches = {}
     local dist
     local match = vim.fn.searchpos(cword, "Wc", range_end[1])
-    repeat
+    while not (match[1] == 0 and match[2] == 0) do
       match[2] = match[2] - 1
       if
         -- primary selection is within the match's range
@@ -68,7 +68,7 @@ M.operator = function(motion)
         matches[#matches + 1] = match
       end
       match = vim.fn.searchpos(cword, "W", range_end[1])
-    until match[1] == 0 and match[2] == 0
+    end
 
     vim.api.nvim_win_set_cursor(0, primary)
     for _, m in ipairs(matches) do
