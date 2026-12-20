@@ -54,19 +54,19 @@ M.operator = function(motion)
     local primary = vim.pos.mark(0, primary_vimpos[2], primary_vimpos[3] - 1)
     local primary_dist = mode == "V" and (primary:to_offset() - sel_start:to_offset()) or 0
 
-    local op_start = vim.pos.cursor(0, vim.api.nvim_buf_get_mark(0, "["))
-    local op_end = vim.pos.cursor(0, vim.api.nvim_buf_get_mark(0, "]"))
+    local op_start = vim.api.nvim_buf_get_mark(0, "[")
+    local op_end = vim.api.nvim_buf_get_mark(0, "]")
     if optype == "line" then
-      op_start.col = 0
-      op_end.col = #vim.fn.getline(op_end.row + 1)
+      op_start[2] = 0
+      op_end[2] = #vim.fn.getline(op_end[1])
       -- TODO: visual block mode?
     end
-    local op_range = vim.range(op_start, op_end)
+    local op_range = vim.range.mark(0, op_start[1], op_start[2], op_end[1], op_end[2])
 
     -- Search for the escaped text until we hit end-of-buffer or end-of-range
-    vim.api.nvim_win_set_cursor(0, op_start:to_cursor())
+    vim.api.nvim_win_set_cursor(0, op_start)
     local prev_range = nil
-    local match_vimpos = vim.fn.searchpos(text, "Wc", op_end.row + 1)
+    local match_vimpos = vim.fn.searchpos(text, "Wc", op_end[1])
     while not (match_vimpos[1] == 0 and match_vimpos[2] == 0) do
       local match_start = vim.pos.mark(0, match_vimpos[1], match_vimpos[2] - 1)
       local match_end = vim.pos.offset(0, match_start:to_offset() + text_len)
@@ -92,7 +92,7 @@ M.operator = function(motion)
         end
       end
 
-      match_vimpos = vim.fn.searchpos(text, "W", op_end.row + 1)
+      match_vimpos = vim.fn.searchpos(text, "W", op_end[1])
     end
 
     vim.api.nvim_win_set_cursor(0, mode == "V" and primary:to_cursor() or sel_start:to_cursor())

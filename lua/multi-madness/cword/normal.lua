@@ -31,14 +31,13 @@ M.operator = function(motion)
   end
 
   vim.o.operatorfunc = function(optype)
-    local op_start = vim.pos.cursor(0, vim.api.nvim_buf_get_mark(0, "["))
-    local op_end = vim.pos.cursor(0, vim.api.nvim_buf_get_mark(0, "]"))
+    local op_start = vim.api.nvim_buf_get_mark(0, "[")
+    local op_end = vim.api.nvim_buf_get_mark(0, "]")
     if optype == "line" then
-      op_start.col = 0
-      op_end.col = #vim.fn.getline(op_end.row + 1)
-      -- TODO: visual block mode?
+      op_start[2] = 0
+      op_end[2] = #vim.fn.getline(op_end[1])
     end
-    local op_range = vim.range(op_start, op_end)
+    local op_range = vim.range.mark(0, op_start[1], op_start[2], op_end[1], op_end[2])
 
     local matches = {}
     local offset
