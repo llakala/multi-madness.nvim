@@ -39,38 +39,36 @@ M.operator = function(motion)
     end
     local op_range = vim.range.mark(0, op_start[1], op_start[2], op_end[1], op_end[2])
 
-    local matches = {}
-    local offset
-    local match_vimpos = vim.fn.searchpos(cword, "Wc", op_end[1])
-    while not (match_vimpos[1] == 0 and match_vimpos[2] == 0) do
-      local match_start = vim.pos.mark(0, match_vimpos[1], match_vimpos[2] - 1)
-      local match_end = vim.pos.extmark(0, match_start.row, match_start.col + cword_len)
+    -- we want the primary cursor's position within its match to be replicated
+    -- on all the multicursors, but to do that, we need its match range.
+    local primary_range = nil
+    local primary_matches = vim.fn.matchbufline("%", cword, primary.row + 1, primary.row + 1)
+    for _, match in ipairs(primary_matches) do
+      local match_start = vim.pos.mark(0, match.lnum, match.byteidx)
+      local match_end = vim.pos.mark(0, match.lnum, match.byteidx + #match.text)
       local match_range = vim.range(match_start, match_end)
-
       if match_range:has(primary) then
-        -- TODO: remove
-        -- since two cword ranges should always be disjoint, this should be
-        -- impossible
-        if offset then
-          assert(false)
-        end
-        -- store how many chars ahead the primary cursor is from the match start
-        -- this lets each multicursor preserve that same offset
-        offset = primary.col - match_start.col
-      elseif op_range:has(match_range) then
-        matches[#matches + 1] = match_vimpos
+        primary_range = match_range
+        break
       end
-      match_vimpos = vim.fn.searchpos(cword, "W", op_end[1])
     end
+    -- Should always be true, but who's counting?
+    assert(primary_range)
 
-    -- TODO: remove this assertion once sure that the primary will always be
-    -- found
-    assert(offset)
+    -- now that we have the primary cursor's offset, we can simply iterate
+    -- through all the matches in the op range and place a cursor on them.
+    local offset = primary.col - primary_range.start_col
+    local matches = vim.fn.matchbufline("%", cword, op_start[1], op_end[1])
+    for _, match in ipairs(matches) do
+      local match_start = vim.pos.mark(0, match.lnum, match.byteidx)
+      local match_end = vim.pos.mark(0, match.lnum, match.byteidx + #match.text)
+      local match_range = vim.range(match_start, match_end)
+      if op_range:has(match_range) and match_range ~= primary_range then
+        vim.api.nvim_buf_set_extmark(0, ns, match_start.row, match_start.col + offset)
+      end
+    end
 
     vim.api.nvim_win_set_cursor(0, primary:to_cursor())
-    for _, m in ipairs(matches) do
-      vim.api.nvim_buf_set_extmark(0, ns, m[1] - 1, m[2] + offset)
-    end
   end
 
   local keys = vim.keycode("1q=g@" .. motion)
