@@ -71,7 +71,8 @@ M.operator = function(motion)
     vim.api.nvim_win_set_cursor(0, primary:to_cursor())
   end
 
-  local keys = vim.keycode("1q=g@" .. motion)
+  vim.o.follow = true
+  local keys = vim.keycode("g@" .. motion)
   vim.api.nvim_feedkeys(keys, "ni", false)
 end
 
