@@ -96,9 +96,11 @@ M.operator = function(motion)
       match_vimpos = vim.fn.searchpos(text, "W", op_end[1])
     end
 
+    vim.o.follow = true
     vim.api.nvim_win_set_cursor(0, mode == "V" and primary:to_cursor() or sel_start:to_cursor())
   end
-  vim.api.nvim_feedkeys(vim.keycode("<Esc>1q=g@" .. motion), "ni", false)
+
+  vim.api.nvim_feedkeys(vim.keycode("<Esc>g@" .. motion), "ni", false)
 end
 
 return M
