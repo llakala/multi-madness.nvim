@@ -4,65 +4,70 @@ local M = {}
 M.operator = function(motion)
   motion = motion or ""
   local mode = vim.fn.mode()
-
-  local primary_vimpos = vim.fn.getpos(".")
-  local other_vimpos = vim.fn.getpos("v")
-  local sel_start_vimpos, sel_end_vimpos = unpack(vim.fn.getregionpos(other_vimpos, primary_vimpos, {
-    type = mode,
-    bounds = true,
-  })[1])
-
-  -- TODO: add newline to `lines`
-  -- TODO: v on empty line doesn't work
-  if primary_vimpos[3] > #vim.fn.getline(primary_vimpos[2]) then
-    primary_vimpos[3] = primary_vimpos[3] - 1
-  end
-  local primary = vim.pos.mark(0, primary_vimpos[2], primary_vimpos[3] - 1)
-
-  if other_vimpos[3] > #vim.fn.getline(other_vimpos[2]) then
-    other_vimpos[3] = other_vimpos[3] - 1
-  end
-
-  -- fail if the cursor is off-line
-  if primary_vimpos[4] ~= 0 or other_vimpos[4] ~= 0 then
-    if motion == "" then
-      vim.o.operatorfunc = function()
-        vim.api.nvim_win_set_cursor(0, primary:to_cursor())
-      end
-      local keys = vim.keycode("<Esc>g@" .. motion)
-      vim.api.nvim_feedkeys(keys, "ni", false)
-    end
-    return
-  end
-
-  -- get current visual selection
-  local text = [[\C\V]]
-  local text_len = 0
-  local lines = vim.fn.getregion(other_vimpos, primary_vimpos, { type = mode })
-  for i, line in ipairs(lines) do
-    if i ~= 1 then
-      text = text .. [[\n]]
-      text_len = text_len + 1
-    end
-    text_len = text_len + #line
-    text = text .. vim.fn.escape(line, [[\]])
-  end
+  local primary = vim.api.nvim_win_get_cursor(0)
 
   vim.o.operatorfunc = function(optype)
+    local text = [[\C\V]]
+    local text_len = 0
+    local sel_start_vimpos = vim.fn.getpos("'<")
+    local sel_end_vimpos = vim.fn.getpos("'>")
+
+    -- fail if the cursor is off-line
+    if sel_start_vimpos[4] ~= 0 or sel_end_vimpos[4] ~= 0 then
+      -- note: this doesnt handle virtualedit very well, maybe fix
+      vim.api.nvim_win_set_cursor(0, primary)
+      return
+    end
+
+    -- get current visual selection
+    local lines = vim.fn.getregion(sel_start_vimpos, sel_end_vimpos, { type = mode })
+    for i, line in ipairs(lines) do
+      if i ~= 1 then
+        text = text .. [[\n]]
+        text_len = text_len + 1
+      end
+      text_len = text_len + #line
+      text = text .. vim.fn.escape(line, [[\]])
+    end
+
+    -- Add a newline to the end of the selection (unless the large column was
+    -- marking v:maxcol)
+    local sel_end_len = #vim.fn.getline(sel_end_vimpos[2])
+    if sel_end_vimpos[3] > sel_end_len then
+      if mode == "V" then
+        sel_end_vimpos[3] = sel_end_len
+      else
+        text = text .. [[\n]]
+        text_len = text_len + 1
+      end
+    end
+
+    local sel_start = { sel_start_vimpos[2], sel_start_vimpos[3] - 1 }
+    local sel_end = { sel_end_vimpos[2], sel_end_vimpos[3] - 1 }
+    local sel_range = vim.range.mark(0, sel_start[1], sel_start[2], sel_end[1], sel_end[2])
+
+    -- In visual line mode, preserve the cursor's position inside the match
+    local cursor_offset
+    local initial
+    if mode == "V" then
+      initial = primary
+      local primary_offset = vim.pos.cursor(0, primary):to_offset()
+      local sel_start_offset = vim.pos.cursor(0, sel_start):to_offset()
+      cursor_offset = primary_offset - sel_start_offset
+    else
+      -- NOTE: in the case of a newline at sel_start, this doesn't handle
+      -- correctly
+      initial = sel_start
+      cursor_offset = 0
+    end
+
     local op_start = vim.api.nvim_buf_get_mark(0, "[")
     local op_end = vim.api.nvim_buf_get_mark(0, "]")
     if optype == "line" then
       op_start[2] = 0
       op_end[2] = #vim.fn.getline(op_end[1])
-      -- TODO: visual block mode?
     end
     local op_range = vim.range.mark(0, op_start[1], op_start[2], op_end[1], op_end[2])
-
-    local sel_start = vim.pos.mark(0, sel_start_vimpos[2], sel_start_vimpos[3] - 1)
-    local sel_end = vim.pos.mark(0, sel_end_vimpos[2], sel_end_vimpos[3] - 1)
-    local sel_range = vim.range(sel_start, sel_end)
-    -- In visual line mode, preserve the cursor's position inside the match.
-    local cursor_offset = mode == "V" and (primary:to_offset() - sel_start:to_offset()) or 0
 
     -- Search for the escaped text until we hit end-of-buffer or end-of-range
     vim.api.nvim_win_set_cursor(0, op_start)
@@ -97,7 +102,7 @@ M.operator = function(motion)
     end
 
     vim.o.follow = true
-    vim.api.nvim_win_set_cursor(0, mode == "V" and primary:to_cursor() or sel_start:to_cursor())
+    vim.api.nvim_win_set_cursor(0, initial)
   end
 
   vim.api.nvim_feedkeys(vim.keycode("<Esc>g@" .. motion), "ni", false)
