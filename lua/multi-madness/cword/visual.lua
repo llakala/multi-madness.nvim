@@ -125,6 +125,10 @@ M.operator = function(motion)
     for _, extmark in ipairs(old_cursors) do
       vim.api.nvim_buf_set_extmark(0, ns, extmark[2], extmark[3])
     end
+
+    -- Even though we're leaving the user in visual mode, it's convenient to
+    -- have follow mode on after exiting
+    vim.o.follow = true
   end
 
   vim.api.nvim_feedkeys(vim.keycode("<Esc>g@" .. motion), "ni", false)
