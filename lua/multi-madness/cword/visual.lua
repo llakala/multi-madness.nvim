@@ -5,21 +5,28 @@ M.operator = function(motion)
   motion = motion or ""
   local mode = vim.fn.mode()
   local primary = vim.api.nvim_win_get_cursor(0)
+  -- TODO: this isn't properly updated on dot repeat
+  local old_cursors = vim.api.nvim_buf_get_extmarks(0, ns, 0, -1)
 
   vim.o.operatorfunc = function(optype)
+    if mode == vim.keycode("<C-v>") then
+      vim.print("Visual block mode is currently unsupported")
+      return
+    end
+
     local text = [[\C\V]]
     local text_len = 0
     local sel_start_vimpos = vim.fn.getpos("'<")
     local sel_end_vimpos = vim.fn.getpos("'>")
 
-    -- fail if the cursor is off-line
+    -- Fail if the cursor is off-line
     if sel_start_vimpos[4] ~= 0 or sel_end_vimpos[4] ~= 0 then
-      -- note: this doesnt handle virtualedit very well, maybe fix
+      -- TODO: this doesnt handle virtualedit very well
       vim.api.nvim_win_set_cursor(0, primary)
       return
     end
 
-    -- get current visual selection
+    -- Get current visual selection
     local lines = vim.fn.getregion(sel_start_vimpos, sel_end_vimpos, { type = mode })
     for i, line in ipairs(lines) do
       if i ~= 1 then
@@ -30,36 +37,18 @@ M.operator = function(motion)
       text = text .. vim.fn.escape(line, [[\]])
     end
 
-    -- Add a newline to the end of the selection (unless the large column was
-    -- marking v:maxcol)
     local sel_end_len = #vim.fn.getline(sel_end_vimpos[2])
-    if sel_end_vimpos[3] > sel_end_len then
-      if mode == "V" then
-        sel_end_vimpos[3] = sel_end_len
-      else
-        text = text .. [[\n]]
-        text_len = text_len + 1
-      end
+    if mode == "V" then
+      sel_end_vimpos[3] = sel_end_len
+    elseif sel_end_vimpos[3] > sel_end_len then
+      -- add a newline to the end of the selected text
+      text = text .. [[\n]]
+      text_len = text_len + 1
     end
 
     local sel_start = { sel_start_vimpos[2], sel_start_vimpos[3] - 1 }
     local sel_end = { sel_end_vimpos[2], sel_end_vimpos[3] - 1 }
     local sel_range = vim.range.mark(0, sel_start[1], sel_start[2], sel_end[1], sel_end[2])
-
-    -- In visual line mode, preserve the cursor's position inside the match
-    local cursor_offset
-    local initial
-    if mode == "V" then
-      initial = primary
-      local primary_offset = vim.pos.cursor(0, primary):to_offset()
-      local sel_start_offset = vim.pos.cursor(0, sel_start):to_offset()
-      cursor_offset = primary_offset - sel_start_offset
-    else
-      -- NOTE: in the case of a newline at sel_start, this doesn't handle
-      -- correctly
-      initial = sel_start
-      cursor_offset = 0
-    end
 
     local op_start = vim.api.nvim_buf_get_mark(0, "[")
     local op_end = vim.api.nvim_buf_get_mark(0, "]")
@@ -68,6 +57,9 @@ M.operator = function(motion)
       op_end[2] = #vim.fn.getline(op_end[1])
     end
     local op_range = vim.range.mark(0, op_start[1], op_start[2], op_end[1], op_end[2])
+
+    -- Temporarily remove other multicursors
+    vim.api.nvim_buf_clear_namespace(0, ns, 0, -1)
 
     -- Search for the escaped text until we hit end-of-buffer or end-of-range
     vim.api.nvim_win_set_cursor(0, op_start)
@@ -78,31 +70,61 @@ M.operator = function(motion)
       local match_end = vim.pos.offset(0, match_start:to_offset() + text_len)
       local match_range = vim.range(match_start, match_end)
 
-      -- Prevent match intersection for edge cases like:
-      -- (aa
-      -- aa)
-      -- aa
       if
         op_range:has(match_range)
         and not sel_range:intersect(match_range)
+        -- Prevent match intersection for edge cases like:
+        -- (aa
+        -- aa)
+        -- aa
         and (not prev_range or not prev_range:intersect(match_range))
       then
         prev_range = match_range
-        if cursor_offset > 0 then
-          -- Move each cursor by the primary's offset from the start of the
-          -- cursor
-          local match_offset = vim.pos.offset(0, match_start:to_offset() + cursor_offset)
-          vim.api.nvim_buf_set_extmark(0, ns, match_offset:to_extmark())
-        else
-          vim.api.nvim_buf_set_extmark(0, ns, match_start:to_extmark())
-        end
+        vim.api.nvim_buf_set_extmark(0, ns, match_start:to_extmark())
       end
 
       match_vimpos = vim.fn.searchpos(text, "W", op_end[1])
     end
 
-    vim.o.follow = true
-    vim.api.nvim_win_set_cursor(0, initial)
+    local forward
+    if mode == "V" then
+      forward = primary[1] == sel_end[1]
+    else
+      forward = primary[1] == sel_end[1] and primary[2] == sel_end[2]
+    end
+
+    -- Store the line/col offset for our re-emitted visual selections.
+    -- We always start from sel_start and flip if necessary. This makes the
+    -- diffing a little unclear, but simplifies placing matches
+    local diff
+    if forward then
+      diff = { primary[1] - sel_start[1], primary[2] - sel_start[2] }
+    else
+      diff = { sel_end[1] - primary[1], sel_end[2] - primary[2] }
+    end
+
+    -- Convert our selection range into a normal-mode motion that re-enters
+    -- visual mode and selects the text at each cursor
+    -- This is safer than re-emitting CmdAtom keys, since a CmdAtom could store
+    -- `vjkiw`, which would misalign on the last buffer line
+    -- TODO: handle off-line sel_start properly
+    local keys = mode
+    if diff[1] ~= 0 then
+      keys = keys .. tostring(diff[1]) .. "j"
+    end
+    if diff[2] ~= 0 then
+      keys = keys .. tostring(math.abs(diff[2])) .. "l"
+    end
+    if not forward then
+      keys = keys .. "o"
+    end
+    vim.api.nvim_win_set_cursor(0, sel_start)
+    vim.api.nvim_feedkeys(keys, "n", false)
+
+    -- Bring back the initial cursors
+    for _, extmark in ipairs(old_cursors) do
+      vim.api.nvim_buf_set_extmark(0, ns, extmark[2], extmark[3])
+    end
   end
 
   vim.api.nvim_feedkeys(vim.keycode("<Esc>g@" .. motion), "ni", false)
