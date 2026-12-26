@@ -130,7 +130,8 @@ M.operator = function(motion)
     vim.o.follow = true
   end
 
-  vim.api.nvim_feedkeys(vim.keycode("<Esc>g@" .. motion), "ni", false)
+  local keys = vim.keycode("<Esc>g@" .. motion)
+  vim.api.nvim_feedkeys(keys, "ni", false)
 end
 
 return M
