@@ -47,16 +47,16 @@ end
 
 M.toggle = function()
   if vim.o.follow then
-    M.enable()
-  else
     M.disable()
+  else
+    M.enable()
   end
 end
 M.toggle_once = function()
   if vim.o.follow then
-    M.enable_once()
-  else
     M.disable_once()
+  else
+    M.enable_once()
   end
 end
 
