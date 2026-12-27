@@ -2,7 +2,6 @@ local ns = vim.api.nvim_create_namespace("nvim.multicursor")
 local M = {}
 
 M.operator = function(motion)
-  motion = motion or ""
   local primary_vimpos = vim.fn.getpos(".")
   local primary_pos = vim.pos.mark(0, primary_vimpos[2], primary_vimpos[3] - 1)
 
@@ -63,7 +62,33 @@ M.operator = function(motion)
     vim.o.follow = true
   end
 
-  local keys = vim.keycode("g@" .. motion)
+  -- Get the typed keys to cache them on dot repeat
+  vim.api.nvim_create_autocmd("CmdAtom", {
+    once = true,
+    callback = function(ev)
+      -- dark magic from drowning-cat, that somehow makes dot repeat work
+      -- without moving the cursor first
+      vim.api.nvim_create_autocmd("SafeState", {
+        once = true,
+        callback = function()
+          vim.o.operatorfunc = function()
+            if vim.v.cascading then
+              return
+            end
+            if not motion then
+              motion = string.gsub(ev.data.keys, "g@", "", 1)
+            end
+            -- Re-call the function, re-emitting the
+            M.operator(motion)
+          end
+        end,
+      })
+      vim.o.operatorfunc = function() end
+      vim.api.nvim_feedkeys("g@l", "n", true)
+    end,
+  })
+
+  local keys = vim.keycode("g@" .. (motion or ""))
   vim.api.nvim_feedkeys(keys, "ni", false)
 end
 
