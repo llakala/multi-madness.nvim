@@ -49,7 +49,7 @@ M.operator = function(motion)
     local offset = primary_pos.col - primary_range.start_col
     local matches = vim.fn.matchbufline("%", cword, op_start[1], op_end[1])
     for _, match in ipairs(matches) do
-      local match_range = vim.range.mark(0, match.lnum, match.byteidx, match.lnum, match.byteidx + #match.text)
+      local match_range = vim.range.mark(0, match.lnum, match.byteidx, match.lnum, match.byteidx + #match.text - 1)
       if op_range:has(match_range) and match_range ~= primary_range then
         vim.api.nvim_buf_set_extmark(0, ns, match_range.start_row, match_range.start_col + offset)
       end
