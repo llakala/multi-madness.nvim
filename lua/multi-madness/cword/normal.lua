@@ -7,13 +7,10 @@ M.operator = function(motion)
 
   -- if current character is special, use it. otherwise, expand <cword>
   local cword = vim.fn.getregion(primary_vimpos, primary_vimpos)[1]
-  local cword_len = 1
   if vim.fn.match(cword, [[\k]]) == -1 then
-    assert(cword_len == #cword) -- TODO: remove when we're sure this is true
     cword = [[\C\V]] .. vim.fn.escape(cword, [[\]])
   else
     cword = vim.fn.expand("<cword>")
-    cword_len = #cword
     cword = [[\C\V\<]] .. vim.fn.escape(cword, [[\]]) .. [[\>]]
   end
 
