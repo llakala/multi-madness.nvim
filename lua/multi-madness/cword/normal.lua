@@ -39,7 +39,7 @@ M.operator = function(motion)
     local primary_range = nil
     local primary_matches = vim.fn.matchbufline("%", cword, primary_pos.row + 1, primary_pos.row + 1)
     for _, match in ipairs(primary_matches) do
-      local match_range = vim.range.mark(0, match.lnum, match.byteidx, match.lnum, match.byteidx + #match.text)
+      local match_range = vim.range.mark(0, match.lnum, match.byteidx, match.lnum, match.byteidx + #match.text - 1)
       if match_range:has(primary_pos) then
         primary_range = match_range
         break
