@@ -40,49 +40,53 @@ local function apply_rotation(cursors, primary_placed, distance)
   end
 end
 
-local function rotate_normal(forward, motion, info)
+local function rotate_normal(forward, motion, cache)
   if vim.v.cascading then
     return
   end
-  motion = motion or ""
-  local primary_pos = info and info.pos or vim.pos.cursor(0)
+  local primary_pos = vim.pos.cursor(0)
   local normal_extmarks = vim.api.nvim_buf_get_extmarks(0, ns, 0, -1)
   if #normal_extmarks == 0 then
     return
   end
 
   vim.async.run(function()
-    -- on dot repeat, reuse the cached info. otherwise, get the motion keys
-    -- via a CmdAtom
-    if not info then
-      info = {}
-      info.count = vim.v.count1
-      vim.async.await(function(finish)
+    vim.async.await(function(finish)
+      -- on dot repeat, simply emit the cached motion from the original call.
+      -- otherwise, use a CmdAtom to get the typed keys
+      if cache then
+        vim.o.operatorfunc = function()
+          vim.api.nvim_win_set_cursor(0, primary_pos:to_cursor())
+          finish()
+        end
+      else
+        cache = {}
+        cache.count = vim.v.count1
         -- dummy operatorfunc
         vim.o.operatorfunc = function(op_type)
           vim.api.nvim_win_set_cursor(0, primary_pos:to_cursor())
-          info.optype = op_type
+          cache.optype = op_type
         end
 
         vim.api.nvim_create_autocmd("CmdAtom", {
           once = true,
           callback = function(ev)
-            info.keys = ev.data.keys
+            if not motion then
+              motion = string.gsub(ev.data.keys, "g@", "", 1)
+            end
             finish()
           end,
         })
-
-        -- TODO: escape motion
-        vim.api.nvim_feedkeys("g@" .. motion, "ni", true)
-      end)
-    end
+      end
+      vim.api.nvim_feedkeys("g@" .. vim.keycode(motion or ""), "ni", true)
+    end)
 
     ---@type CursorMeta[]
     local cursors = {}
     local primary_placed = false
     local primary_start = vim.api.nvim_buf_get_mark(0, "[")
     local primary_end = vim.api.nvim_buf_get_mark(0, "]")
-    local distance = (forward and 1 or -1) * info.count
+    local distance = (forward and 1 or -1) * cache.count
 
     -- await all the operators finishing, so the `cursors` table is fully
     -- populated. by queueing all the operator calls eagerly with
@@ -96,7 +100,7 @@ local function rotate_normal(forward, motion, info)
         local curpos = cursor_positions[op_index]
         local range_start = vim.api.nvim_buf_get_mark(0, "[")
         local range_end = vim.api.nvim_buf_get_mark(0, "]")
-        if info.optype == "line" then
+        if cache.optype == "line" then
           range_start[2] = 0
           range_end[2] = #vim.fn.getline(range_end[1]) - 1
         end
@@ -129,14 +133,14 @@ local function rotate_normal(forward, motion, info)
         local start_pos = vim.pos.extmark(0, mark[2], mark[3])
         vim.api.nvim_win_set_cursor(0, start_pos:to_cursor())
         cursor_positions[i] = start_pos
-        vim.api.nvim_feedkeys(info.keys, "nx", false)
+        vim.api.nvim_feedkeys("g@" .. motion, "nx", false)
       end
     end)
 
     -- if there's not already a multicursor under the primary, insert it to the
     -- sorted list of cursors
     if not primary_placed then
-      if info.optype == "line" then
+      if cache.optype == "line" then
         primary_start[2] = 0
         primary_end[2] = #vim.fn.getline(primary_end[1]) - 1
       end
@@ -164,16 +168,21 @@ local function rotate_normal(forward, motion, info)
     vim.api.nvim_buf_clear_namespace(0, ns, 0, -1)
     apply_rotation(cursors, primary_placed, distance)
 
-    -- on dot repeat, re-call the function, caching the optype and keys
-    -- note: qnk won't dot repeat properly, as all multicursors are moved
-    -- before the state of each cursor can be saved
-    vim.o.operatorfunc = function()
-      if vim.v.cascading then
-        return
-      end
-      info.pos = vim.pos.cursor(0, vim.b.cursor_before_operator)
-      rotate_normal(forward, motion, info)
-    end
+    -- dark magic from drowning-cat, that somehow makes dot repeat work
+    -- perfectly
+    vim.api.nvim_create_autocmd("SafeState", {
+      once = true,
+      callback = function()
+        vim.o.operatorfunc = function()
+          if vim.v.cascading then
+            return
+          end
+          rotate_normal(forward, motion, cache)
+        end
+      end,
+    })
+    vim.o.operatorfunc = function() end
+    vim.api.nvim_feedkeys("g@l", "n", true)
   end)
 end
 
