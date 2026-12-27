@@ -1,11 +1,23 @@
 local M = {}
 
-M.cword = require("multi-madness.cword")
 M.follow = require("multi-madness.follow")
 M.make_plus_mappings = function()
   require("multi-madness.make_plus_mappings")
 end
 M.repeat_motion = require("multi-madness.repeat_motion")
+
+-- Place a cursor on all instances of the current word / visual selection in the
+-- motion's range
+M.cword = {
+  normal_operator = require("multi-madness.cword.normal").operator,
+  normal_line = function()
+    M.cword.normal_operator("_")
+  end,
+  visual_operator = require("multi-madness.cword.visual").operator,
+  visual_line = function()
+    M.cword.visual_operator("_")
+  end,
+}
 
 local rotate_normal = require("multi-madness.rotate.normal").operator
 local rotate_visual = require("multi-madness.rotate.visual").operator
