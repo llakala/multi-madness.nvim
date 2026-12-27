@@ -1,11 +1,21 @@
 local ns = vim.api.nvim_create_namespace("nvim.multicursor")
 local M = {}
 
+-- Current limitations / TODOs:
+-- 1. Visual block mode (<C-v>) isn't supported. Could be done, but would need
+-- some logic to get useful behavior.
+-- 2. Off-line selections ('virtualedit') aren't supported. I don't see a real
+-- use for this, although we could simply ignore the extra whitespace.
+-- 3. The 'selection' option is always assumed to be inclusive, and off-by-one
+-- errors may occur if it's changed.
+-- 4. If the start of the selection is on a newline, it'll be moved one
+-- character to the left.
+-- 5. Dot repeat mostly works, but the primary cursor is set to the wrong
+-- position.
 M.operator = function(motion)
-  motion = motion or ""
   local mode = vim.fn.mode()
   local primary_vimpos = vim.fn.getpos(".")
-  -- TODO: this isn't properly updated on dot repeat
+  local other_vimpos = vim.fn.getpos("v")
   local old_cursors = vim.api.nvim_buf_get_extmarks(0, ns, 0, -1)
 
   vim.o.operatorfunc = function(optype)
@@ -16,13 +26,11 @@ M.operator = function(motion)
 
     -- Fail if the cursor is off-line
     if sel_start_vimpos[4] ~= 0 or sel_end_vimpos[4] ~= 0 then
-      vim.print("Selection outside of the line bounds is currently unsupported")
       vim.api.nvim_feedkeys("gv", "n", true)
       return
     end
 
     if mode == vim.keycode("<C-v>") then
-      vim.print("Visual block mode is currently unsupported")
       vim.api.nvim_feedkeys("gv", "n", true)
       return
     end
@@ -54,7 +62,6 @@ M.operator = function(motion)
       op_start[2] = 0
       op_end[2] = #vim.fn.getline(op_end[1])
     end
-    -- TODO: handle if vim.o.selection = "exclusive"
     local op_range = vim.range.mark(0, op_start[1], op_start[2], op_end[1], op_end[2])
     local sel_range =
       vim.range.mark(0, sel_start_vimpos[2], sel_start_vimpos[3] - 1, sel_end_vimpos[2], sel_end_vimpos[3] - 1)
@@ -85,7 +92,6 @@ M.operator = function(motion)
       match = vim.fn.searchpos(text, "W", op_end[1])
     end
 
-    -- forward = true when the primary is at the end of the selection
     local forward
     if mode == "V" then
       forward = primary_vimpos[2] == sel_end_vimpos[2]
@@ -93,32 +99,39 @@ M.operator = function(motion)
       forward = primary_vimpos[2] == sel_end_vimpos[2] and primary_vimpos[3] == sel_end_vimpos[3]
     end
 
-    -- Store the line/col offset for our re-emitted visual selections.
-    -- We always start from sel_start and flip if necessary. This makes the
-    -- diffing a little unclear, but simplifies placing matches
-    local diff
-    if forward then
-      diff = { primary_vimpos[2] - sel_start_vimpos[2], primary_vimpos[3] - sel_start_vimpos[3] }
+    local edge_start_vimpos, edge_end_vimpos
+    if mode == "v" then
+      edge_start_vimpos = sel_start_vimpos
+      edge_end_vimpos = sel_end_vimpos
+    elseif forward then
+      edge_start_vimpos = other_vimpos
+      edge_end_vimpos = primary_vimpos
     else
-      diff = { sel_end_vimpos[2] - primary_vimpos[2], sel_end_vimpos[3] - primary_vimpos[3] }
+      edge_start_vimpos = primary_vimpos
+      edge_end_vimpos = other_vimpos
     end
 
     -- Convert our selection range into a normal-mode motion that re-enters
     -- visual mode and selects the text at each cursor
     -- This is safer than re-emitting CmdAtom keys, since a CmdAtom could store
     -- `vjkiw`, which would misalign on the last buffer line
-    -- TODO: handle off-line sel_start properly
     local keys = mode
-    if diff[1] ~= 0 then
-      keys = keys .. tostring(diff[1]) .. "j"
-    end
-    if diff[2] ~= 0 then
-      keys = keys .. tostring(math.abs(diff[2])) .. "l"
+    local line_diff = sel_end_vimpos[2] - sel_start_vimpos[2]
+    if line_diff == 0 then
+      local col_diff = edge_end_vimpos[3] - edge_start_vimpos[3]
+      if col_diff ~= 0 then
+        keys = keys .. tostring(col_diff) .. "l"
+      end
+    else
+      keys = keys .. tostring(line_diff) .. "+"
+      if edge_end_vimpos[3] ~= 1 then
+        keys = keys .. tostring(edge_end_vimpos[3] - 1) .. "l"
+      end
     end
     if not forward then
       keys = keys .. "o"
     end
-    vim.fn.setpos(".", sel_start_vimpos)
+    vim.fn.setpos(".", edge_start_vimpos)
     vim.api.nvim_feedkeys(keys, "n", false)
 
     -- Bring back the initial cursors
@@ -131,7 +144,7 @@ M.operator = function(motion)
     vim.o.follow = true
   end
 
-  local keys = vim.keycode("<Esc>g@" .. motion)
+  local keys = vim.keycode("<Esc>g@" .. (motion or ""))
   vim.api.nvim_feedkeys(keys, "ni", false)
 end
 
