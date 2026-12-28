@@ -115,12 +115,18 @@ M.operator = function(motion)
     -- visual mode and selects the text at each cursor
     -- This is safer than re-emitting CmdAtom keys, since a CmdAtom could store
     -- `vjkiw`, which would misalign on the last buffer line
-    local keys = mode
     local line_diff = sel_end_vimpos[2] - sel_start_vimpos[2]
+    local start_col_diff = edge_start_vimpos[3] - sel_start_vimpos[3]
+    local keys
+    if start_col_diff ~= 0 then
+      keys = tostring(start_col_diff) .. "l" .. mode
+    else
+      keys = mode
+    end
     if line_diff == 0 then
-      local col_diff = edge_end_vimpos[3] - edge_start_vimpos[3]
-      if col_diff ~= 0 then
-        keys = keys .. tostring(col_diff) .. "l"
+      local end_col_diff = edge_end_vimpos[3] - edge_start_vimpos[3]
+      if end_col_diff ~= 0 then
+        keys = keys .. tostring(end_col_diff) .. "l"
       end
     else
       keys = keys .. tostring(line_diff) .. "j0"
@@ -131,7 +137,7 @@ M.operator = function(motion)
     if not forward then
       keys = keys .. "o"
     end
-    vim.fn.setpos(".", edge_start_vimpos)
+    vim.fn.setpos(".", sel_start_vimpos)
     vim.api.nvim_feedkeys(keys, "n", false)
 
     -- Bring back the initial cursors
