@@ -25,14 +25,14 @@ M.operator = function(motion)
     local sel_end_vimpos = vim.fn.getpos("'>")
 
     -- Fail if the cursor is off-line
-    if sel_start_vimpos[4] ~= 0 or sel_end_vimpos[4] ~= 0 then
+    if sel_start_vimpos[4] ~= 0 or sel_end_vimpos[4] ~= 0 or mode == vim.keycode("<C-v>") then
       vim.api.nvim_feedkeys("gv", "n", true)
       return
     end
 
-    if mode == vim.keycode("<C-v>") then
-      vim.api.nvim_feedkeys("gv", "n", true)
-      return
+    -- Visual line mode should only match entire lines
+    if mode == "V" then
+      text = text .. [[\^]]
     end
 
     -- Get current visual selection
@@ -46,12 +46,13 @@ M.operator = function(motion)
       text = text .. vim.fn.escape(line, [[\]])
     end
 
-    -- If selection includes a final newline, add it to the text
     local sel_end_len = #vim.fn.getline(sel_end_vimpos[2])
     if mode == "V" then
       -- In visual line mode, col is set to v:maxcol
       sel_end_vimpos[3] = sel_end_len
+      text = text .. [[\$]]
     elseif sel_end_vimpos[3] > sel_end_len then
+      -- If selection includes a final newline, add it to the text
       text = text .. [[\n]]
       text_len = text_len + 1
     end
