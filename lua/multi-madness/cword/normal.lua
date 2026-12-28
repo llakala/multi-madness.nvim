@@ -14,6 +14,28 @@ M.operator = function(motion)
     cword = [[\C\V\<]] .. vim.fn.escape(cword, [[\]]) .. [[\>]]
   end
 
+  -- fail if the cursor is off-line
+  if primary_vimpos[4] ~= 0 or primary_vimpos[3] > #vim.fn.getline(primary_vimpos[2]) then
+    vim.print("Selection outside of the line bounds is currently unsupported")
+    vim.fn.setpos(".", primary_vimpos)
+    return
+  end
+
+  -- we want the primary cursor's position within its match to be replicated
+  -- on all the multicursors, but to do that, we need its match range.
+  local primary_range = nil
+  local primary_matches = vim.fn.matchbufline("%", cword, primary_pos.row + 1, primary_pos.row + 1)
+  for _, match in ipairs(primary_matches) do
+    local match_range = vim.range.mark(0, match.lnum, match.byteidx, match.lnum, match.byteidx + #match.text - 1)
+    if match_range:has(primary_pos) then
+      primary_range = match_range
+      break
+    end
+  end
+  -- Should always be true, but who's counting?
+  assert(primary_range)
+  local offset = primary_pos.col - primary_range.start_col
+
   vim.o.operatorfunc = function(optype)
     local op_start = vim.api.nvim_buf_get_mark(0, "[")
     local op_end = vim.api.nvim_buf_get_mark(0, "]")
@@ -23,30 +45,8 @@ M.operator = function(motion)
     end
     local op_range = vim.range.mark(0, op_start[1], op_start[2], op_end[1], op_end[2])
 
-    -- fail if the cursor is off-line
-    if primary_vimpos[4] ~= 0 or primary_vimpos[3] > #vim.fn.getline(primary_vimpos[2]) then
-      vim.print("Selection outside of the line bounds is currently unsupported")
-      vim.fn.setpos(".", primary_vimpos)
-      return
-    end
-
-    -- we want the primary cursor's position within its match to be replicated
-    -- on all the multicursors, but to do that, we need its match range.
-    local primary_range = nil
-    local primary_matches = vim.fn.matchbufline("%", cword, primary_pos.row + 1, primary_pos.row + 1)
-    for _, match in ipairs(primary_matches) do
-      local match_range = vim.range.mark(0, match.lnum, match.byteidx, match.lnum, match.byteidx + #match.text - 1)
-      if match_range:has(primary_pos) then
-        primary_range = match_range
-        break
-      end
-    end
-    -- Should always be true, but who's counting?
-    assert(primary_range)
-
     -- place a multicursor on every match in the op range, using the same offset
     -- as the primary match
-    local offset = primary_pos.col - primary_range.start_col
     local matches = vim.fn.matchbufline("%", cword, op_start[1], op_end[1])
     for _, match in ipairs(matches) do
       local match_range = vim.range.mark(0, match.lnum, match.byteidx, match.lnum, match.byteidx + #match.text - 1)
