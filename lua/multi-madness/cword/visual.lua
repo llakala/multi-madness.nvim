@@ -123,7 +123,7 @@ M.operator = function(motion)
         keys = keys .. tostring(col_diff) .. "l"
       end
     else
-      keys = keys .. tostring(line_diff) .. "+"
+      keys = keys .. tostring(line_diff) .. "j0"
       if edge_end_vimpos[3] ~= 1 then
         keys = keys .. tostring(edge_end_vimpos[3] - 1) .. "l"
       end
