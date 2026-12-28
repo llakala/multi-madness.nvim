@@ -24,7 +24,7 @@ M.operator = function(motion)
     local op_range = vim.range.mark(0, op_start[1], op_start[2], op_end[1], op_end[2])
 
     -- fail if the cursor is off-line
-    if primary_vimpos[4] ~= 0 or primary_vimpos[3] > #vim.fn.getline(".") then
+    if primary_vimpos[4] ~= 0 or primary_vimpos[3] > #vim.fn.getline(primary_vimpos[2]) then
       vim.print("Selection outside of the line bounds is currently unsupported")
       vim.fn.setpos(".", primary_vimpos)
       return
