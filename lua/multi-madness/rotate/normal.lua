@@ -7,10 +7,6 @@ M.operator = function(forward, motion, cache)
     return
   end
   local primary_pos = vim.pos.cursor(0)
-  local normal_extmarks = vim.api.nvim_buf_get_extmarks(0, ns, 0, -1)
-  if #normal_extmarks == 0 then
-    return
-  end
 
   vim.async.run(function()
     vim.async.await(function(finish)
@@ -49,6 +45,11 @@ M.operator = function(forward, motion, cache)
     local primary_start = vim.api.nvim_buf_get_mark(0, "[")
     local primary_end = vim.api.nvim_buf_get_mark(0, "]")
     local distance = (forward and 1 or -1) * cache.count
+    local normal_extmarks = vim.api.nvim_buf_get_extmarks(0, ns, 0, -1)
+    if #normal_extmarks == 0 then
+      ---@diagnostic disable-next-line: return-type-mismatch
+      return nil
+    end
 
     -- await all the operators finishing, so the `cursors` table is fully
     -- populated. by queueing all the operator calls eagerly with
