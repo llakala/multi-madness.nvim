@@ -27,9 +27,9 @@ M.normal_operator = function(motion)
     vim.api.nvim_win_set_cursor(0, range_end)
 
     vim.api.nvim_create_autocmd("CmdAtom", {
+      once = true,
       callback = function()
-        vim.cmd("silent! normal! 1q=")
-        return true
+        vim.o.follow = true
       end,
     })
     vim.api.nvim_feedkeys("zq", "n", false)
@@ -47,9 +47,9 @@ M.visual_operator = function(motion)
   motion = motion or ""
 
   vim.api.nvim_create_autocmd("CmdAtom", {
+    once = true,
     callback = function()
-      vim.cmd("silent! normal! 1q=")
-      return true
+      vim.o.follow = true
     end,
   })
 
